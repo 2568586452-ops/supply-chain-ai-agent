@@ -22,15 +22,15 @@
 
 ```mermaid
 flowchart LR
-    A[ERP / WMS demand stream\n(simulator appends daily rows)] --> B[Calc Skills\ncv / eoq / safety stock / rop]
-    B --> C[DSH Agent Orchestration\nscheduler → drift_monitor → optimizer → simulation → archive_push → manual_reflow]
-    C --> D[Simulation Skill\nMonte-Carlo (s, S) backtest, 60 days]
-    D -->|cost must drop, service must hold| E{sim pass?}
-    E -->|yes| F[(MySQL ledger\nstrategy_version / sku_metric_snapshot\nmanual_constraint / operation_log)]
-    E -->|no| G[circuit-break: flag for human review]
-    F -->|WebSocket push, schema 1.0| H[Real-time dashboard\nheatmap / risk top-10 / SS & cost charts]
-    H -->|natural-language intent| I[Manual reflow\nlock / unlock / override_param / open_capacity]
-    I -->|constraints for next round| C
+    A["ERP / WMS demand stream<br/>(simulator appends daily rows)"] --> B["Calc Skills<br/>cv / eoq / safety stock / rop"]
+    B --> C["DSH Agent Orchestration<br/>scheduler → drift_monitor → optimizer<br/>→ simulation → archive_push → manual_reflow"]
+    C --> D["Simulation Skill<br/>Monte-Carlo (s, S) backtest, 60 days"]
+    D -->|"cost must drop, service must hold"| E{"sim pass?"}
+    E -->|yes| F[("MySQL ledger<br/>strategy_version / sku_metric_snapshot<br/>manual_constraint / operation_log")]
+    E -->|no| G["circuit-break: flag for human review"]
+    F -->|"WebSocket push, schema 1.0"| H["Real-time dashboard<br/>heatmap / risk top-10 / SS &amp; cost charts"]
+    H -->|"natural-language intent"| I["Manual reflow<br/>lock / unlock / override_param / open_capacity"]
+    I -->|"constraints for next round"| C
 ```
 
 **Two hard rules of this architecture:**
