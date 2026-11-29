@@ -20,7 +20,7 @@ MySQL 台账 → WebSocket 推大屏 → 人工约束回流下一轮。
 ## 快速开始
 
 ```bash
-git clone https://github.com/YOUR_GH_USERNAME/supply-chain-ai-agent.git
+git clone https://github.com/2568586452-ops/supply-chain-ai-agent.git
 cd supply-chain-ai-agent
 cp skill-api/.env.example skill-api/.env    # 填 MySQL 连接信息
 make install && make db-init && make api    # 依赖 → 建表 → 服务起在 8010
