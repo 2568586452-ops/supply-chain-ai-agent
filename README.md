@@ -5,7 +5,7 @@
 > Monte-Carlo simulation, pushes results to a real-time dashboard, and
 > supports two-way human intervention — all changes land in an auditable ledger.
 
-![CI](https://github.com/YOUR_GH_USERNAME/supply-chain-ai-agent/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/2568586452-ops/supply-chain-ai-agent/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
@@ -43,7 +43,7 @@ flowchart LR
 ## Quick start
 
 ```bash
-git clone https://github.com/YOUR_GH_USERNAME/supply-chain-ai-agent.git
+git clone https://github.com/2568586452-ops/supply-chain-ai-agent.git
 cd supply-chain-ai-agent
 cp skill-api/.env.example skill-api/.env    # fill in MySQL credentials
 make install && make db-init && make api    # deps → schema → service on :8010
