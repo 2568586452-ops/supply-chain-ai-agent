@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>动态库存策略自迭代智能体 · 实时大屏</title>
+<script src="vendor/echarts.min.js"></script>
+<script>window.echarts || document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"><\/script>');</script>
+<style>
+  :root {
+    --bg: #0b1526; --panel: #101d33; --panel2: #14243d; --line: #1f3355;
+    --text: #d7e3f4; --dim: #7d93b5; --accent: #37c6ff;
+    --ok: #2fd6a3; --warn: #ffb03a; --danger: #ff5f6b; --lock: #b48cff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: radial-gradient(1200px 600px at 20% -10%, #12234a 0%, var(--bg) 55%);
+    color: var(--text); font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 13px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px; padding: 12px 22px;
+    border-bottom: 1px solid var(--line); flex: none;
+  }
+  header h1 { font-size: 20px; letter-spacing: 2px; }
+  .badge {
+    border: 1px solid var(--line); background: var(--panel2); color: var(--dim);
+    border-radius: 4px; padding: 3px 10px; font-size: 12px;
+  }
+  #ws-dot { width: 10px; height: 10px; border-radius: 50%; background: #555; display: inline-block; }
+  #ws-dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  #clock { margin-left: auto; color: var(--dim); }
+
+  /* ====== 主体两栏布局：左侧监控区（滚动） + 右侧对话侧栏（固定） ====== */
+  .layout { flex: 1; display: flex; min-height: 0; }
+  main {
+    flex: 1; min-width: 0; padding: 14px 18px; overflow-y: auto;
+    display: grid; gap: 12px; grid-template-columns: repeat(12, 1fr);
+    align-content: start;
+  }
+  main::-webkit-scrollbar { width: 8px; }
+  main::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+
+  .card {
+    background: linear-gradient(180deg, var(--panel) 0%, var(--panel2) 100%);
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+  }
+  .card h3 { font-size: 13px; color: var(--dim); font-weight: normal; margin-bottom: 10px; letter-spacing: 1px; }
+  .kpi-row { grid-column: span 12; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .kpi { text-align: center; }
+  .kpi .num { font-size: 30px; font-family: Consolas, monospace; }
+  .kpi .lbl { color: var(--dim); margin-top: 2px; }
+  .c1 .num { color: var(--accent); } .c2 .num { color: var(--warn); }
+  .c3 .num { color: var(--ok); }    .c4 .num { color: var(--lock); }
+  #heatmap-card { grid-column: span 7; height: 300px; }
+  #risk-card { grid-column: span 5; height: 300px; }
+  #ss-chart { grid-column: span 5; height: 300px; }
+  #cost-chart { grid-column: span 3; height: 300px; }
+  #change-card { grid-column: span 4; height: 300px; overflow: auto; }
+  #manual-card { grid-column: span 7; }
+  #ops-card { grid-column: span 5; height: 380px; overflow: auto; }
+  #heatmap { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 6px; }
+  .tile { border-radius: 6px; padding: 8px 6px; text-align: center; border: 1px solid transparent; }
+  .tile .sid { font-size: 12px; font-weight: bold; }
+  .tile .cls { font-size: 11px; opacity: .8; }
+  .tile.normal { background: #103a35; border-color: #1d5a52; color: #7fe6cd; }
+  .tile.changed { background: #3c2f10; border-color: #6d531c; color: #ffcf7d; }
+  .tile.locked { background: #2a1e44; border-color: #463470; color: #c9a6ff; }
+  .tile.alert { background: #40161c; border-color: #6d2430; color: #ff9aa4; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { color: var(--dim); font-weight: normal; }
+  td.num { font-family: Consolas, monospace; }
+  .tag { border-radius: 3px; padding: 1px 6px; font-size: 11px; }
+  .tag.pass { background: #103a35; color: var(--ok); }
+  .tag.fail { background: #40161c; color: var(--danger); }
+  form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  label { color: var(--dim); font-size: 12px; display: block; margin-bottom: 3px; }
+  input, select {
+    width: 100%; background: #0d1a2e; color: var(--text); border: 1px solid var(--line);
+    border-radius: 4px; padding: 6px 8px; font-size: 12px;
+  }
+  input:focus, select:focus { outline: 1px solid var(--accent); }
+  .full { grid-column: 1 / -1; }
+  button {
+    background: linear-gradient(90deg, #1667d3, #37c6ff); color: #04121f; border: 0;
+    border-radius: 4px; padding: 7px 16px; font-size: 13px; font-weight: bold; cursor: pointer;
+  }
+  button.ghost { background: transparent; border: 1px solid var(--line); color: var(--dim); padding: 3px 10px; font-size: 12px; font-weight: normal; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ====== 右侧智能体对话侧栏（全高固定，输入框常驻底部） ====== */
+  #chat-panel {
+    width: 360px; flex: none; border-left: 1px solid var(--line);
+    background: linear-gradient(180deg, #0e1a2f 0%, #101d33 100%);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  #chat-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px; flex: none;
+  }
+  #chat-head h2 { font-size: 14px; letter-spacing: 1px; color: var(--accent); }
+  #chat-head .sub { color: var(--dim); font-size: 11px; margin-top: 2px; }
+  #intent-messages {
+    flex: 1; overflow-y: auto; padding: 14px 14px 6px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  #intent-messages::-webkit-scrollbar { width: 8px; }
+  #intent-messages::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+  .msg { max-width: 88%; display: flex; flex-direction: column; gap: 4px; }
+  .msg.user { align-self: flex-end; align-items: flex-end; }
+  .msg.agent { align-self: flex-start; align-items: flex-start; }
+  .bubble {
+    border-radius: 10px; padding: 10px 13px; font-size: 12.5px; line-height: 1.9;
+    white-space: normal; word-break: normal; overflow-wrap: anywhere;
+  }
+  .msg.user .bubble { background: #14508a; color: #eaf4ff; border-top-right-radius: 2px; white-space: pre-line; }
+  .msg.agent .bubble { background: var(--panel2); border: 1px solid var(--line); border-top-left-radius: 2px; }
+  .msg.agent.err .bubble { border-color: #6d2430; }
+  /* 结构化回答排版 */
+  .ans-title { font-size: 13px; font-weight: bold; color: var(--accent); margin-bottom: 2px; letter-spacing: .5px; }
+  .ans-sec { margin-top: 8px; color: var(--dim); font-size: 11px; letter-spacing: 1px;
+             border-left: 2px solid var(--accent); padding-left: 6px; }
+  .ans-kv { padding-left: 8px; }
+  .ans-kv span { color: var(--dim); }
+  .ans-src { margin-top: 8px; color: var(--dim); font-size: 10.5px; opacity: .75; }
+  .ans-note { color: var(--dim); font-size: 11px; }
+  .msg .flow { font-size: 10px; color: var(--dim); }
+  .msg.thinking .bubble { color: var(--dim); }
+  #chat-chips {
+    flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0;
+  }
+  .chip {
+    border: 1px solid var(--line); background: var(--panel2); color: var(--dim);
+    border-radius: 999px; padding: 4px 12px; font-size: 11px; cursor: pointer; transition: all .15s;
+  }
+  .chip:hover { color: var(--accent); border-color: var(--accent); }
+  #chat-input-row {
+    flex: none; display: flex; gap: 8px; padding: 12px 14px 14px;
+    border-top: 1px solid var(--line); margin-top: 10px;
+  }
+  #intent-input { flex: 1; padding: 9px 12px; font-size: 13px; }
+
+  #toast {
+    position: fixed; right: 380px; top: 64px; width: 340px; z-index: 99;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .toast { border-radius: 6px; padding: 10px 12px; font-size: 12px; background: #14243d;
+    border-left: 3px solid var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+  .toast.warn { border-left-color: var(--warn); }
+  .toast.error { border-left-color: var(--danger); }
+  .toast b { display: block; margin-bottom: 2px; }
+  #result { margin-top: 0; font-size: 12px; min-height: 16px; }
+  #result.ok { color: var(--ok); } #result.err { color: var(--danger); }
+  .muted { color: var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>动态库存策略自迭代智能体</h1>
+  <span class="badge" id="schema-badge">schema 1.0</span>
+  <span class="badge" id="batch-badge">批次 —</span>
+  <span class="badge"><span id="ws-dot"></span> <span id="ws-text">连接中…</span></span>
+  <span class="badge" id="sim-badge">动态源 —</span>
+  <span id="clock"></span>
+</header>
+
+<div class="layout">
+<main>
+  <div class="kpi-row">
+    <div class="card kpi c1"><div class="num" id="kpi-total">—</div><div class="lbl">SKU 总数</div></div>
+    <div class="card kpi c2"><div class="num" id="kpi-drift">—</div><div class="lbl">漂移 SKU</div></div>
+    <div class="card kpi c3"><div class="num" id="kpi-changed">—</div><div class="lbl">本轮调参</div></div>
+    <div class="card kpi c4"><div class="num" id="kpi-locked">—</div><div class="lbl">人工锁定</div></div>
+  </div>
+
+  <div class="card" id="heatmap-card">
+    <h3>库存健康热力图 <span class="muted">（颜色 = 状态：绿 正常 / 黄 已调参 / 紫 人工锁定 / 红 告警）</span></h3>
+    <div id="heatmap"></div>
+  </div>
+  <div class="card" id="risk-card"><h3>风险榜单 · Top 10</h3><div id="risk-chart" style="height:92%"></div></div>
+
+  <div class="card" id="ss-chart"><h3>安全库存 新旧水位对比</h3><div id="ss-echart" style="height:92%"></div></div>
+  <div class="card" id="cost-chart"><h3>仿真成本对比</h3><div id="cost-echart" style="height:92%"></div></div>
+  <div class="card" id="change-card">
+    <h3>策略变更告警</h3>
+    <table><thead><tr><th>SKU</th><th>旧SS</th><th>新SS</th><th>成本Δ</th><th>原因</th><th>仿真</th></tr></thead>
+    <tbody id="change-tbody"></tbody></table>
+  </div>
+
+  <div class="card" id="manual-card">
+    <h3>人工干预面板 <span class="muted">（锁定必填到期时间；解锁带乐观锁版本）</span></h3>
+    <form id="mi-form" onsubmit="return false;">
+      <div><label>SKU</label><select id="mi-sku"></select></div>
+      <div><label>指令类型</label>
+        <select id="mi-action">
+          <option value="lock">锁定 SKU（禁止自动优化）</option>
+          <option value="unlock">解除锁定</option>
+          <option value="override_param">覆盖参数</option>
+          <option value="open_capacity">临时放开仓容</option>
+        </select>
+      </div>
+      <div id="mi-param-wrap"><label>覆盖字段</label>
+        <select id="mi-param-key">
+          <option value="ss">安全库存 ss</option>
+          <option value="rop">再订货点 rop</option>
+          <option value="service_level">服务水平</option>
+          <option value="moq">最小订货量 moq</option>
+        </select></div>
+      <div id="mi-value-wrap"><label>参数值</label><input id="mi-value" type="number" step="0.01" placeholder="如 55 / 0.95"></div>
+      <div id="mi-expire-wrap"><label>到期时间</label><input id="mi-expire" type="datetime-local"></div>
+      <div><label>操作人</label><input id="mi-operator" value="计划员" ></div>
+      <div class="full"><label>原因 / 备注</label><input id="mi-reason" placeholder="选填（open_capacity 必填）"></div>
+      <div class="full" style="display:flex;gap:10px;align-items:center;">
+        <button id="mi-submit">提交干预</button>
+        <button class="ghost" id="mi-refresh" type="button">刷新约束清单</button>
+        <span id="result"></span>
+      </div>
+    </form>
+    <h3 style="margin-top:14px">生效中的锁定清单</h3>
+    <table><thead><tr><th>SKU</th><th>类型</th><th>到期</th><th>操作人</th><th>版本</th><th></th></tr></thead>
+      <tbody id="lock-tbody"></tbody></table>
+  </div>
+
+  <div class="card" id="ops-card">
+    <h3>操作日志（operation_log 追溯）</h3>
+    <table><thead><tr><th>时间</th><th>Agent</th><th>动作</th><th>内容</th></tr></thead>
+      <tbody id="ops-tbody"></tbody></table>
+  </div>
+</main>
+
+<!-- 右侧常驻智能体对话侧栏：随时可问，不占监控区 -->
+<aside id="chat-panel">
+  <div id="chat-head">
+    <div>
+      <h2>智能体指令 / 业务问答</h2>
+      <div class="sub">调度路由：约束指令→回流 · 触发优化→编排 · 业务问题→台账诊断</div>
+    </div>
+  </div>
+  <div id="intent-messages"></div>
+  <div id="chat-chips">
+    <span class="chip" onclick="quickAsk('跑一轮优化')">▶ 跑一轮优化</span>
+    <span class="chip" onclick="quickAsk('库存整体情况怎么样')">📊 库存整体情况</span>
+    <span class="chip" onclick="quickAsk('为什么SKU-008被调参')">❓ 为什么SKU-008被调参</span>
+    <span class="chip" onclick="quickAsk('调参是什么意思')">📖 调参是什么意思</span>
+    <span class="chip" onclick="quickAsk('锁定SKU-003两天')">🔒 锁定SKU-003两天</span>
+    <span class="chip" id="sim-chip" onclick="simToggle()">⏸ 停止动态模拟</span>
+  </div>
+  <div id="chat-input-row">
+    <input id="intent-input" placeholder="输入指令或问题，Enter 发送…"
+      onkeydown="if(event.key==='Enter')sendIntent()">
+    <button id="intent-send" style="flex:none">发送</button>
+  </div>
+</aside>
+</div>
+<div id="toast"></div>
+
+<script src="ws_client.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const charts = {};
+
+function initCharts() {
+  if (!window.echarts) { setTimeout(initCharts, 300); return; }
+  const axis = { axisLine: { lineStyle: { color: '#1f3355' } }, axisLabel: { color: '#7d93b5' } };
+  charts.risk = echarts.init($('risk-chart'));
+  charts.risk.setOption({
+    grid: { left: 80, right: 30, top: 10, bottom: 26 },
+    xAxis: { type: 'value', max: 1, ...axis }, yAxis: { type: 'category', ...axis },
+    series: [{ type: 'bar', barWidth: 12,
+      itemStyle: { borderRadius: 6, color: (p) => p.value > .8 ? '#ff5f6b' : '#ffb03a' } }],
+    tooltip: { trigger: 'axis' },
+  });
+  charts.ss = echarts.init($('ss-echart'));
+  charts.ss.setOption({
+    grid: { left: 46, right: 16, top: 30, bottom: 26 },
+    legend: { textStyle: { color: '#7d93b5' }, top: 0 },
+    xAxis: { type: 'category', ...axis }, yAxis: { type: 'value', ...axis },
+    series: [
+      { name: '旧SS', type: 'bar', barWidth: 12, itemStyle: { color: '#4f6fa8', borderRadius: 4 } },
+      { name: '新SS', type: 'bar', barWidth: 12, itemStyle: { color: '#37c6ff', borderRadius: 4 } },
+    ],
+    tooltip: { trigger: 'axis' },
+  });
+  charts.cost = echarts.init($('cost-echart'));
+  charts.cost.setOption({
+    grid: { left: 60, right: 16, top: 30, bottom: 26 },
+    legend: { textStyle: { color: '#7d93b5' }, top: 0 },
+    xAxis: { type: 'value', ...axis }, yAxis: { type: 'category', ...axis },
+    series: [
+      { name: '旧成本', type: 'bar', stack: 'x', barWidth: 12, itemStyle: { color: '#4f6fa8' } },
+      { name: '节省', type: 'bar', stack: 'x', itemStyle: { color: '#2fd6a3' } },
+    ],
+    tooltip: { trigger: 'axis' },
+  });
+  window.addEventListener('resize', () => Object.values(charts).forEach(c => c.resize()));
+}
+
+function renderHeatmap(rows, locks) {
+  $('heatmap').innerHTML = rows.map(r => `
+    <div class="tile ${r.status}" title="CV=${r.cv} 缺货率=${r.stockout_rate} 周转=${r.turnover_days}天 呆滞=${r.slow_moving_ratio}">
+      <div class="sid">${r.sku_id}</div><div class="cls">${r.class} 类 · ${r.status}</div>
+    </div>`).join('') || '<span class="muted">等待首轮批处理…</span>';
+}
+
+function renderAll(s) {
+  if (!s) return;
+  const sum = s.summary || {};
+  $('kpi-total').textContent = sum.total ?? '—';
+  $('kpi-drift').textContent = sum.drift ?? '—';
+  $('kpi-changed').textContent = sum.changed ?? '—';
+  $('kpi-locked').textContent = sum.locked ?? '—';
+  $('batch-badge').textContent = '批次 ' + (s.batch_id || '—');
+  $('schema-badge').textContent = 'schema ' + (s.schema_version || '1.0');
+
+  renderHeatmap(s.sku_health_heatmap || [], s.manual_lock_sku || []);
+
+  const risk = (s.risk_sku_top || []).slice().reverse();
+  charts.risk && charts.risk.setOption({
+    yAxis: { data: risk.map(r => r.sku_id), type: 'category', axisLine: { lineStyle: { color: '#1f3355' } }, axisLabel: { color: '#7d93b5' } },
+    series: [{ data: risk.map(r => r.score) }],
+  });
+
+  const cmp = (s.simulation_compare || []).slice(0, 8);
+  charts.ss && charts.ss.setOption({
+    xAxis: { data: cmp.map(c => c.sku_id), type: 'category', axisLine: { lineStyle: { color: '#1f3355' } }, axisLabel: { color: '#7d93b5' } },
+    series: [
+      { name: '旧SS', data: cmp.map(c => (s.strategy_change_log || []).find(l => l.sku_id === c.sku_id)?.old_ss ?? 0) },
+      { name: '新SS', data: cmp.map(c => (s.strategy_change_log || []).find(l => l.sku_id === c.sku_id)?.new_ss ?? 0) },
+    ],
+  });
+  charts.cost && charts.cost.setOption({
+    yAxis: { data: cmp.map(c => c.sku_id), type: 'category', axisLine: { lineStyle: { color: '#1f3355' } }, axisLabel: { color: '#7d93b5' } },
+    series: [
+      { name: '旧成本', data: cmp.map(c => Math.max(0, (c.cost_old || 0) - Math.max(0, c.delta || 0))) },
+      { name: '节省', data: cmp.map(c => Math.max(0, c.delta || 0)) },
+    ],
+  });
+
+  $('change-tbody').innerHTML = (s.strategy_change_log || []).map(l => `
+    <tr><td>${l.sku_id}</td>
+      <td class="num">${l.old_ss}</td><td class="num">${l.new_ss}</td>
+      <td class="num" style="color:${l.cost_delta >= 0 ? '#2fd6a3' : '#ff5f6b'}">${l.cost_delta}</td>
+      <td>${l.reason}</td>
+      <td><span class="tag ${l.sim_pass ? 'pass' : 'fail'}">${l.sim_pass ? '通过' : '未过'}</span></td></tr>`).join('')
+    || '<tr><td colspan="6" class="muted">本轮无策略变更</td></tr>';
+
+  const ops = window.DashboardWS.state.opLogs || [];
+  $('ops-tbody').innerHTML = ops.map(o => {
+    let detail = '';
+    try { detail = JSON.stringify(JSON.parse(o.after_val || o.before_val || '{}')); }
+    catch { detail = o.after_val || o.before_val || ''; }
+    if (detail.length > 90) detail = detail.slice(0, 90) + '…';
+    return `<tr><td class="num">${(o.created_at || '').slice(5, 19)}</td>
+      <td>${o.agent}</td><td>${o.action}</td><td class="muted">${detail}</td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="muted">暂无记录</td></tr>';
+}
+
+// ---- 告警 toast（S6-05：时间用 ISO 字符串本地化显示）----
+let lastToastSig = '';
+function renderToast(alerts) {
+  const sig = alerts.map(a => a.message).join('|');
+  if (sig === lastToastSig) return;
+  lastToastSig = sig;
+  $('toast').innerHTML = alerts.slice(0, 4).map(a => `
+    <div class="toast ${a.level}"><b>${a.at} · ${a.level === 'error' ? '异常' : a.level === 'warn' ? '告警' : '提醒'}</b>${a.message}</div>`).join('');
+}
+
+// ---- 人工干预面板逻辑（第八步）----
+function fillSkuOptions(rows) {
+  if ($('mi-sku').options.length) return;
+  const skus = (rows || []).map(r => r.sku_id).sort();
+  $('mi-sku').innerHTML = skus.map(s => `<option>${s}</option>`).join('');
+}
+
+function syncActionUI() {
+  const a = $('mi-action').value;
+  $('mi-param-wrap').style.display = a === 'override_param' ? '' : 'none';
+  $('mi-value-wrap').style.display = (a === 'override_param' || a === 'open_capacity') ? '' : 'none';
+  $('mi-expire-wrap').style.display = (a === 'lock' || a === 'open_capacity') ? '' : 'none';
+}
+
+async function refreshLocks() {
+  const data = await window.DashboardWS.loadConstraints();
+  $('lock-tbody').innerHTML = (data.locks || []).map(l => `
+    <tr><td>${l.sku_id}</td><td>lock</td>
+      <td class="num">${(l.expire_at || '').slice(0, 16).replace('T', ' ')}</td>
+      <td>${l.operator || ''}</td><td class="num">${l.version}</td>
+      <td><button class="ghost" onclick="unlockSku('${l.sku_id}', ${l.version})">解锁</button></td></tr>`).join('')
+    || '<tr><td colspan="6" class="muted">当前无生效锁定</td></tr>';
+}
+
+async function unlockSku(sku, version) {
+  const r = await window.DashboardWS.submitIntervention({
+    sku_id: sku, action: 'unlock', version, operator: $('mi-operator').value || '计划员',
+    reason: '大屏一键解锁',
+  });
+  showResult(r);
+  refreshLocks();
+}
+
+function showResult(r) {
+  const el = $('result');
+  if (r.ok) { el.className = 'ok'; el.textContent = '✔ ' + (r.data.operate_log || '已生效'); }
+  else { el.className = 'err'; el.textContent = '✘ ' + (r.data.conflict_note || r.data.detail || '提交失败'); }
+}
+
+$('mi-action').addEventListener('change', syncActionUI);
+
+// ---- 右侧对话侧栏：气泡式多轮问答（意图 → 调度路由 → 分支执行）----
+function escHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+// 把后端结构化文本渲染为可读排版：【标题】/ ▍小节 / 键：值 / —— 来源 ——
+function fmtAnswer(t) {
+  return escHtml(t).split('\n').map(line => {
+    const l = line.trim() ? line : '';
+    if (/^【.+】/.test(l.trim())) return `<div class="ans-title">${l.trim()}</div>`;
+    if (/^▍/.test(l.trim())) return `<div class="ans-sec">${l.trim().slice(1)}</div>`;
+    if (/^—— .+ ——$/.test(l.trim())) return `<div class="ans-src">${l.trim().slice(3, -3)}</div>`;
+    if (/^以上数值|^（以上/.test(l.trim())) return `<div class="ans-note">${l.trim()}</div>`;
+    if (!l) return `<div style="height:4px"></div>`;
+    const i = l.indexOf('：');
+    if (i > 0 && i <= 14) return `<div class="ans-kv"><span>${l.slice(0, i + 1)}</span>${l.slice(i + 1)}</div>`;
+    return `<div>${l}</div>`;
+  }).join('');
+}
+
+function chatAdd(role, text, opts = {}) {
+  const box = $('intent-messages');
+  const div = document.createElement('div');
+  div.className = `msg ${role}${opts.err ? ' err' : ''}`;
+  div.innerHTML = `<div class="bubble"></div>` + (opts.flow ? `<div class="flow">${escHtml(opts.flow)}</div>` : '');
+  const bubble = div.querySelector('.bubble');
+  if (role === 'agent') bubble.innerHTML = fmtAnswer(text);
+  else bubble.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+function quickAsk(q) { $('intent-input').value = q; sendIntent(); }
+
+let thinkingEl = null;
+async function sendIntent() {
+  const q = $('intent-input').value.trim();
+  if (!q || thinkingEl) return;
+  $('intent-input').value = '';
+  $('intent-send').disabled = true;
+  chatAdd('user', q);
+  thinkingEl = chatAdd('agent', '思考中…', { flow: '路由：调度层识别意图' });
+  try {
+    const res = await fetch('/api/agent_task', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q, operator: $('mi-operator').value || '计划员' }),
+    });
+    const data = await res.json();
+    const cp = data.context_payload || {};
+    let out = '', err = false;
+    if (data.next_node === 'clarify') out = '需要澄清：' + (cp.clarify || '');
+    else if (data.next_node === 'reject') { out = '已拒绝：' + (cp.reason || ''); err = true; }
+    else if (cp && cp.text) out = cp.text;
+    else if (cp && cp.conflict_note) { out = '未受理：' + cp.conflict_note; err = true; }
+    else if (cp && cp.operate_log) out = '已受理：' + cp.operate_log;
+    else out = JSON.stringify(cp);
+    thinkingEl.querySelector('.bubble').innerHTML = fmtAnswer(out);
+    if (err) thinkingEl.classList.add('err');
+    if (data.flow_log) {
+      let f = thinkingEl.querySelector('.flow');
+      if (!f) { f = document.createElement('div'); f.className = 'flow'; thinkingEl.appendChild(f); }
+      f.textContent = '路由：' + data.next_node + ' · ' + data.flow_log;
+    }
+    thinkingEl = null;
+    $('intent-messages').scrollTop = $('intent-messages').scrollHeight;
+    refreshLocks();
+  } catch (e) {
+    thinkingEl.querySelector('.bubble').innerHTML = fmtAnswer('请求失败：' + e.message);
+    thinkingEl.classList.add('err');
+    thinkingEl = null;
+  } finally {
+    $('intent-send').disabled = false;
+    $('intent-input').focus();
+  }
+}
+$('intent-send').addEventListener('click', sendIntent);
+// 欢迎语
+chatAdd('agent',
+  '你好，我是库存策略智能体。可以直接用自然语言下达指令或提问，例如：\n· 跑一轮优化\n· 为什么SKU-008被调参\n· 锁定SKU-003两天\n· 库存整体情况怎么样');
+
+$('mi-submit').addEventListener('click', async () => {
+  const a = $('mi-action').value;
+  const body = {
+    sku_id: $('mi-sku').value, action: a,
+    operator: $('mi-operator').value || '计划员',
+    reason: $('mi-reason').value,
+  };
+  if (a === 'override_param') { body.param_key = $('mi-param-key').value; body.param_value = parseFloat($('mi-value').value); }
+  if (a === 'open_capacity') { body.param_value = parseFloat($('mi-value').value); }
+  if (a === 'lock' || a === 'open_capacity') {
+    const v = $('mi-expire').value;
+    if (!v) { $('result').className = 'err'; $('result').textContent = '✘ 该指令必须填写到期时间'; return; }
+    body.expire_at = new Date(v).toISOString();
+  }
+  const r = await window.DashboardWS.submitIntervention(body);
+  showResult(r);
+  refreshLocks();
+});
+$('mi-refresh').addEventListener('click', refreshLocks);
+syncActionUI();
+refreshLocks();
+initCharts();
+
+// ---- 接入 WS 客户端 ----
+window.DashboardWS.on('message', (s) => {
+  renderAll(s);
+  fillSkuOptions(s && s.sku_health_heatmap);
+  renderToast(window.DashboardWS.state.alerts);
+});
+window.DashboardWS.on('status', (up) => {
+  $('ws-dot').className = up ? 'on' : '';
+  $('ws-text').textContent = up ? '实时推送已连接' : '已断线，自动重连中…';
+});
+setInterval(() => {
+  $('clock').textContent = new Date().toLocaleString('zh-CN', { hour12: false });
+}, 1000);
+
+// ---- 动态数据源模拟器状态徽标与开关 ----
+let simStarting = false;
+async function refreshSim() {
+  try {
+    const s = await (await fetch('/api/sim_status')).json();
+    const b = $('sim-badge');
+    if (s.running) {
+      b.textContent = `动态源 开 · ${s.interval}s/轮 · 第${s.cycles}轮`;
+      b.style.color = 'var(--ok)'; b.style.borderColor = '#1d5a52';
+      $('sim-chip').textContent = '⏸ 停止动态模拟';
+    } else {
+      b.textContent = '动态源 停';
+      b.style.color = 'var(--dim)'; b.style.borderColor = '';
+      $('sim-chip').textContent = '▶ 开启动态模拟';
+    }
+    if (s.last_batch) $('batch-badge').textContent = '批次 ' + s.last_batch;
+  } catch { /* 服务不可达时忽略 */ }
+}
+async function simToggle() {
+  if (simStarting) return;
+  simStarting = true;
+  const running = $('sim-chip').textContent.includes('停止');
+  await fetch('/api/sim_control', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: running ? 'stop' : 'start' }),
+  });
+  simStarting = false;
+  refreshSim();
+}
+refreshSim();
+setInterval(refreshSim, 5000);
+</script>
+</body>
+</html>
