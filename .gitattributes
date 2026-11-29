@@ -1,0 +1,19 @@
+# Normalize line endings: LF in the repo, OS-native in the working tree.
+* text=auto
+
+# Source code always LF
+*.py text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sql text eol=lf
+*.toml text eol=lf
+Makefile text eol=lf
+*.html text eol=lf
+*.js text eol=lf
+
+# Windows batch files keep CRLF
+*.bat text eol=crlf
+
+# Data
+*.csv text
