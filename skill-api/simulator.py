@@ -139,6 +139,11 @@ def mutate_demand() -> list[dict]:
         for row in rows:
             sku_id = row["sku_id"]
             days = [float(v) for k, v in row.items() if k and k.startswith("d") and v]
+            # 基线窗口（前 40 天，固定不滑动）——漂移幅度的天然参照与天花板
+            base = days[:40] or days or [1.0]
+            base_mean = sum(base) / len(base)
+            base_var = sum((x - base_mean) ** 2 for x in base) / max(1, len(base) - 1)
+            base_std = max(base_var ** 0.5, 0.3)
             reg = _regime_of(sku_id, days)
             event = None
             if sku_id in picked_ids and random.random() < DRIFT_PROB:
@@ -151,6 +156,10 @@ def mutate_demand() -> list[dict]:
                 else:
                     reg["std"] = max(0.3, reg["std"] * random.uniform(*STD_SHIFT))
                     event = f"{sku_id} 需求波动放大（σ→{reg['std']:.1f}）"
+                # 上界封顶：均值 ≤ 基线均值 3 倍，σ ≤ 基线 σ 4 倍且 ≤ 均值 1.5 倍（CV≤1.5），
+                # 防止乘法漂移长期复利后需求失真（演示跑一整天也不会出现天文数字）
+                reg["mean"] = max(0.3, min(reg["mean"], base_mean * 3))
+                reg["std"] = max(0.3, min(reg["std"], base_std * 4, reg["mean"] * 1.5))
             val = max(0.0, random.gauss(reg["mean"], reg["std"]))
             row[day_key] = str(round(val, 1))
             events.append({"sku_id": sku_id, "event": event
