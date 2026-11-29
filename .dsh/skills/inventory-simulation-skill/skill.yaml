@@ -1,0 +1,16 @@
+name: inventory_simulation_skill
+description: 库存蒙特卡洛回测，对比新旧策略的库存、缺货与综合成本，并给出是否通过
+type: api
+api:
+  url: http://127.0.0.1:8000/skill/inventory_simulation_skill
+  method: POST
+  timeout: 60
+parameters:
+  - {name: sku_id, type: string, required: true}
+  - {name: demand_seq, type: array, required: true}
+  - {name: old_strategy, type: object, required: true}
+  - {name: new_strategy, type: object, required: true}
+  - {name: sim_days, type: number, required: false}
+  - {name: repeats, type: number, required: false}
+  - {name: seed, type: number, required: false}
+system_hint: 库存仿真必须调用本 Skill，模型不得自行推算缺货率与成本

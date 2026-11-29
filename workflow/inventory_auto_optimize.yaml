@@ -1,0 +1,45 @@
+name: inventory-auto-optimize-agent
+description: 库存策略持续监测、约束寻优、仿真校验、大屏推送与人机闭环
+trigger:
+  cron: "0 2,6,10,14,18,22 * * *"
+  events: [erp_stock_change, dashboard_manual_intervene]
+skills:
+  - inventory-optimization
+  - supply_chain_inventory_calc
+  - inventory_simulation_skill
+steps:
+  - name: init
+    agent: scheduler
+  - name: detect
+    agent: drift_monitor
+    depends_on: init
+  - name: branch
+    agent: scheduler
+    depends_on: detect
+    when:
+      has_drift: { goto: optimize }
+      default:   { goto: snapshot }
+  - name: optimize
+    agent: optimizer
+    depends_on: detect
+  - name: simulate
+    agent: simulation
+    depends_on: optimize
+  - name: judge
+    agent: scheduler
+    depends_on: simulate
+    when:
+      sim_pass: { goto: archive }
+      default:  { goto: alert }
+  - name: archive
+    agent: archive_push
+    depends_on: simulate
+  - name: alert
+    agent: archive_push
+    depends_on: simulate
+  - name: snapshot
+    agent: archive_push
+    depends_on: detect
+  - name: manual
+    agent: manual_reflow
+    trigger: dashboard_manual_intervene

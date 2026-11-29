@@ -1,0 +1,21 @@
+name: supply_chain_inventory_calc
+description: 供应链库存基础计算，覆盖 CV、EOQ、安全库存、ROP 与缺货成本；禁止模型自行推导公式
+type: api
+api:
+  url: http://127.0.0.1:8000/skill/supply_chain_inventory_calc
+  method: POST
+  timeout: 30
+parameters:
+  - {name: action, type: string, required: true, enum: [calc_cv, calc_eoq, calc_safety_stock, calc_rop, calc_stockout_cost]}
+  - {name: demand_list, type: array, required: false}
+  - {name: annual_demand, type: number, required: false}
+  - {name: order_cost, type: number, required: false}
+  - {name: hold_cost_per_unit, type: number, required: false}
+  - {name: lt, type: number, required: false}
+  - {name: service_level, type: number, required: false}
+  - {name: demand_std_lt, type: number, required: false}
+  - {name: avg_demand_per_day, type: number, required: false}
+  - {name: stockout_qty, type: number, required: false}
+  - {name: unit_gross_margin, type: number, required: false}
+  - {name: extra_cost, type: number, required: false}
+system_hint: 所有库存数学计算必须调用本 Skill，禁止模型自行推导公式或估算数值
